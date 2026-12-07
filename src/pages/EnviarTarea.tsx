@@ -10,10 +10,13 @@ import {
 import {
   ListaTareasPorMateria,
   ListaDetalleTarea,
+  ListaDetallesPendientes,
+  ConfirmarEnvioTarea,
   EliminarTarea,
   EditarDetalleTarea,
   CalificarDetalleTarea,
 } from "../Controllers/TareaController";
+import { EnviarTareaN8n } from "../Controllers/EnviarTareaController";
 import type estudiantes from "../interfaces/estudiantes";
 import type curso from "../interfaces/curso";
 import type {
@@ -64,6 +67,18 @@ function EstadoBadge({ estado }: { estado: number }) {
   );
 }
 
+function EnvioBadge({ enviada }: { enviada: boolean }) {
+  return (
+    <span
+      className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+        enviada ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600"
+      }`}
+    >
+      {enviada ? "Enviada" : "Pendiente"}
+    </span>
+  );
+}
+
 const btnBase =
   "rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-40";
 const btnNeutro = `${btnBase} border border-slate-300 text-slate-700 hover:bg-slate-100`;
@@ -87,6 +102,7 @@ function EnviarTarea() {
 
   const [cargandoTareas, setCargandoTareas] = useState(false);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  const [enviandoId, setEnviandoId] = useState<number | null>(null);
 
   // Edición / calificación de una fila del detalle
   const [accion, setAccion] = useState<AccionDetalle>(null);
@@ -253,6 +269,104 @@ function EnviarTarea() {
     }
   };
 
+  const enviarTarea = async (t: tareaGuardada) => {
+    if (enviandoId !== null) return;
+    if (t.id_estado !== ESTADO.GENERADA && t.id_estado !== ESTADO.ASIGNADA) {
+      return;
+    }
+
+    try {
+      setEnviandoId(t.id_tarea);
+
+      // 1. Solo los detalles que todavía no se han enviado
+      const pendientes = await ListaDetallesPendientes(t.id_tarea);
+      if (pendientes.length === 0) {
+        await Swal.fire({
+          title: "Nada por enviar",
+          text: "Todas las asignaciones de esta tarea ya fueron enviadas.",
+          icon: "info",
+        });
+        return;
+      }
+
+      const confirmacion = await Swal.fire({
+        title: "¿Enviar tarea?",
+        text: `Se enviarán ${pendientes.length} asignación(es) a los estudiantes.`,
+        icon: "question",
+        showCancelButton: true,
+        confirmButtonText: "Sí, enviar",
+        cancelButtonText: "Cancelar",
+      });
+      if (!confirmacion.isConfirmed) return;
+
+      // 2. n8n envía los correos y devuelve cuáles salieron
+      const nombreMateria =
+        listaMaterias.find((m) => String(m.id_docente_curso_detalle) === materiaId)
+          ?.materia ?? "";
+
+      const resultados = await EnviarTareaN8n({
+        idTarea: t.id_tarea,
+        descripcionTarea: t.descripcion,
+        materia: nombreMateria,
+        fechaEntrega: t.fecha_fin,
+        detalles: pendientes.map((p) => ({
+          ...p,
+          estudiante: nombrePorMatricula.get(p.matricula) ?? p.matricula,
+        })),
+      });
+
+      const enviados = resultados
+        .filter((r) => r.enviada)
+        .map((r) => r.id_detalle_tarea);
+      const fallidos = pendientes.length - enviados.length;
+
+      // 3. Se marcan como enviados solo los que n8n confirmó
+      if (enviados.length > 0) {
+        try {
+          await ConfirmarEnvioTarea(t.id_tarea, enviados);
+        } catch (error) {
+          console.error("Error al registrar el envío:", error);
+          await Swal.fire({
+            title: "Correos enviados, pero no registrados",
+            text: "Los correos salieron, pero no se pudo guardar el envío en la base de datos. No vuelvas a enviar esta tarea hasta corregirlo.",
+            icon: "warning",
+          });
+          return;
+        }
+      }
+
+      // 4. Se refresca la pantalla
+      setTareas(await ListaTareasPorMateria(Number(materiaId)));
+      if (tareaDetalleId === t.id_tarea) {
+        setDetalles(await ListaDetalleTarea(t.id_tarea));
+      }
+
+      if (fallidos === 0) {
+        await Swal.fire({
+          title: "Tarea enviada",
+          text: `Se enviaron ${enviados.length} asignación(es) correctamente.`,
+          icon: "success",
+        });
+      } else {
+        await Swal.fire({
+          title: "Envío incompleto",
+          text: `Se enviaron ${enviados.length} y quedaron ${fallidos} pendiente(s). Puedes volver a pulsar "Enviar pendientes".`,
+          icon: "warning",
+        });
+      }
+    } catch (error) {
+      console.error("Error al enviar la tarea:", error);
+      MensajeAvisos({
+        title: "Error al enviar la tarea",
+        texto: "No se pudo enviar la tarea. Intentar nuevamente",
+        icono: "error",
+        confirmacion: "Ok",
+      });
+    } finally {
+      setEnviandoId(null);
+    }
+  };
+
   // ---------- Acciones del detalle ----------
   const empezarEditar = (d: detalleTareaGuardado) => {
     setAccion({ tipo: "editar", id: d.id_detalle_tarea });
@@ -380,6 +494,9 @@ function EnviarTarea() {
             ) : (
               tareas.map((t) => {
                 const puedeEliminar = t.id_estado === ESTADO.GENERADA;
+                const puedeEnviar =
+                  t.id_estado === ESTADO.GENERADA ||
+                  t.id_estado === ESTADO.ASIGNADA;
                 return (
                   <tr
                     key={t.id_tarea}
@@ -405,6 +522,22 @@ function EnviarTarea() {
                           onClick={() => verDetalle(t)}
                         >
                           Ver detalle
+                        </button>
+                        <button
+                          className={btnPrimario}
+                          onClick={() => enviarTarea(t)}
+                          disabled={!puedeEnviar || enviandoId !== null}
+                          title={
+                            !puedeEnviar
+                              ? "Una tarea completada no se puede enviar"
+                              : undefined
+                          }
+                        >
+                          {enviandoId === t.id_tarea
+                            ? "Enviando..."
+                            : t.id_estado === ESTADO.ASIGNADA
+                              ? "Enviar pendientes"
+                              : "Enviar"}
                         </button>
                         <button
                           className={btnPeligro}
@@ -447,6 +580,7 @@ function EnviarTarea() {
                   <th className="px-4 py-3 font-medium">Matrícula</th>
                   <th className="px-4 py-3 font-medium">Estudiante</th>
                   <th className="px-4 py-3 font-medium">Tarea</th>
+                  <th className="px-4 py-3 font-medium">Envío</th>
                   <th className="px-4 py-3 font-medium">Nota</th>
                   <th className="px-4 py-3 font-medium">Acciones</th>
                 </tr>
@@ -454,13 +588,13 @@ function EnviarTarea() {
               <tbody>
                 {cargandoDetalle ? (
                   <tr>
-                    <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
                       Cargando detalle...
                     </td>
                   </tr>
                 ) : detalles.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
                       Esta tarea no tiene detalle
                     </td>
                   </tr>
@@ -498,6 +632,9 @@ function EnviarTarea() {
                               {d.descripcion}
                             </span>
                           )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <EnvioBadge enviada={d.enviada} />
                         </td>
                         <td className="px-4 py-3 text-slate-600">
                           {calificando ? (

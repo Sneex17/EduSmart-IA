@@ -1,5 +1,6 @@
 import type { FilaMateria } from "../interfaces/FilaMateria";
 import type { MateriaEstudiante } from "../interfaces/MateriaEstudiante";
+import type { TareaEstudiante } from "../interfaces/tareaEstudiante";
 import supabase from "../services/supabase";
 
 export async function ListaMateriasEstudiante(
@@ -21,4 +22,17 @@ export async function ListaMateriasEstudiante(
     codigo_materia: m.codigo_materia,
     nombre: m.materia,
   }));
+}
+
+export async function ListaTareasEstudiante(
+  matricula: string,
+  idPeriodo: string,
+): Promise<TareaEstudiante[]> {
+  const { data, error } = await supabase.rpc("tareas_del_estudiante", {
+    p_matricula: matricula,
+    p_id_periodo: idPeriodo,
+  });
+
+  if (error) throw error;
+  return (data ?? []) as TareaEstudiante[];
 }

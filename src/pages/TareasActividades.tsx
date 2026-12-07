@@ -1,87 +1,53 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import SelectField from "../components/SelectField";
-import { ListaMateriasEstudiante } from "../Controllers/EstudiantetTareaController";
+import { ListaTareasEstudiante } from "../Controllers/EstudiantetTareaController";
+import type { TareaEstudiante } from "../interfaces/tareaEstudiante";
+import { MensajeAvisos } from "../components/Alertas";
 import { useAuth } from "../hooks/useAuth";
-// ---------- Tipos ----------
-
-interface MateriaEstudiante {
-  id: number;
-  nombre: string;
-}
-
-interface TareaEstudiante {
-  id: number;
-  titulo: string;
-  descripcion: string;
-  instrucciones: string;
-  fechaEntrega: string; // YYYY-MM-DD
-  nota: number | null;
-}
-
 
 const PERIODO_ACTUAL = "26-27";
-
-const TAREAS_PRUEBA: Record<number, TareaEstudiante[]> = {
-  1: [
-    {
-      id: 101,
-      titulo: "Fracciones en la cocina",
-      descripcion:
-        "Resuelve problemas de suma y resta de fracciones usando recetas sencillas.",
-      instrucciones:
-        "1. Elige una receta de tu casa.\n2. Escribe las cantidades como fracciones.\n3. Suma los ingredientes secos y resta lo que ya usaste.\n4. Entrega el procedimiento completo.",
-      fechaEntrega: "2026-10-30",
-      nota: null,
-    },
-    {
-      id: 102,
-      titulo: "Problemas de proporcionalidad",
-      descripcion: "Ejercicios de regla de tres con situaciones del día a día.",
-      instrucciones:
-        "Resuelve los 5 problemas planteados y explica cada paso con tus palabras.",
-      fechaEntrega: "2026-10-20",
-      nota: 92,
-    },
-  ],
-  2: [
-    {
-      id: 201,
-      titulo: "Reseña de un cuento",
-      descripcion: "Escribe una reseña breve de un cuento que hayas leído.",
-      instrucciones:
-        "Máximo una página. Incluye el tema, los personajes y tu opinión.",
-      fechaEntrega: "2026-11-02",
-      nota: null,
-    },
-  ],
-  3: [],
-};
 
 // "2026-10-30" -> "30/10/2026" (sin pasar por Date para evitar desfases de zona horaria)
 const formatearFecha = (fecha: string) => {
   const [anio, mes, dia] = fecha.split("-");
-  return `${dia}/${mes}/${anio}`;
+  return anio && mes && dia ? `${dia}/${mes}/${anio}` : fecha;
 };
 
 function TareasActividades() {
-  // ---------- Estados ----------
   const { estudiante } = useAuth();
-const matricula = estudiante?.matricula;
-  const [listaMaterias, setListaMaterias] = useState<MateriaEstudiante[]>([]);
-  const [listaTareas, setListaTareas] = useState<TareaEstudiante[]>([]);
+  const matricula = estudiante?.matricula;
+
+  const [tareas, setTareas] = useState<TareaEstudiante[]>([]);
   const [materiaId, setMateriaId] = useState("");
+  const [cargando, setCargando] = useState(false);
   const [tareaDetalle, setTareaDetalle] = useState<TareaEstudiante | null>(
     null,
   );
 
-  // ---------- Carga inicial de materias ----------
+  // ---------- Carga de todas las tareas del estudiante ----------
   useEffect(() => {
     if (!matricula) return;
     let cancelado = false;
 
-    ListaMateriasEstudiante(matricula, PERIODO_ACTUAL).then((materias) => {
-      if (!cancelado) setListaMaterias(materias ?? []);
-    });
+    setCargando(true);
+    ListaTareasEstudiante(matricula, PERIODO_ACTUAL)
+      .then((data) => {
+        if (!cancelado) setTareas(data);
+      })
+      .catch((error) => {
+        console.error("Error al cargar las tareas:", error);
+        if (!cancelado) {
+          MensajeAvisos({
+            title: "Error al cargar las tareas",
+            texto: "No se pudieron cargar tus tareas. Intentar nuevamente",
+            icono: "error",
+            confirmacion: "Ok",
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelado) setCargando(false);
+      });
 
     return () => {
       cancelado = true;
@@ -98,47 +64,44 @@ const matricula = estudiante?.matricula;
     return () => window.removeEventListener("keydown", alPresionar);
   }, [tareaDetalle]);
 
-  const opcionesMaterias = listaMaterias.map((m) => ({
-    id: m.id,
-    nombre: m.nombre,
-  }));
+  // ---------- Filtro por materia (opciones salen de las mismas tareas) ----------
+  const opcionesMaterias = useMemo(() => {
+    const unicas = new Map<number, string>();
+    tareas.forEach((t) => unicas.set(t.id_materia, t.materia));
+    return Array.from(unicas, ([id, nombre]) => ({ id, nombre }));
+  }, [tareas]);
 
-  // ---------- Handlers ----------
-  const handleMateriaChange = (value: string) => {
-    setMateriaId(value);
-    setTareaDetalle(null);
-
-    if (!value) {
-      setListaTareas([]);
-      return;
-    }
-
-    // TODO: reemplazar por la función que trae las tareas de la materia
-    setListaTareas(TAREAS_PRUEBA[Number(value)] ?? []);
-  };
+  const tareasFiltradas = useMemo(
+    () =>
+      materiaId === ""
+        ? []
+        : tareas.filter((t) => t.id_materia === Number(materiaId)),
+    [tareas, materiaId],
+  );
 
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold text-slate-800">Mis tareas</h1>
 
-      {/* Select de materias */}
+      {/* Filtro de materia */}
       <div className="flex flex-wrap items-end gap-4">
         <SelectField
           id="materia"
           label="Materia"
-          opciones={listaMaterias}
+          opciones={opcionesMaterias}
           value={materiaId}
-          onChange={handleMateriaChange}
+          onChange={setMateriaId}
           placeholder="Selecciona una materia"
         />
       </div>
 
       {/* Tabla de tareas */}
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-100 text-slate-600">
             <tr>
               <th className="px-4 py-3 font-medium">#</th>
+              <th className="px-4 py-3 font-medium">Materia</th>
               <th className="px-4 py-3 font-medium">Tarea</th>
               <th className="px-4 py-3 font-medium">Fecha de entrega</th>
               <th className="px-4 py-3 font-medium">Nota</th>
@@ -146,36 +109,52 @@ const matricula = estudiante?.matricula;
             </tr>
           </thead>
           <tbody>
-            {materiaId === "" ? (
+            {cargando ? (
               <tr>
                 <td
-                  colSpan={5}
+                  colSpan={6}
+                  className="px-4 py-10 text-center text-slate-400"
+                >
+                  Cargando tus tareas...
+                </td>
+              </tr>
+            ) : tareas.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="px-4 py-10 text-center text-slate-400"
+                >
+                  Todavía no tienes tareas asignadas
+                </td>
+              </tr>
+            ) : materiaId === "" ? (
+              <tr>
+                <td
+                  colSpan={6}
                   className="px-4 py-10 text-center text-slate-400"
                 >
                   Selecciona una materia para ver tus tareas
                 </td>
               </tr>
-            ) : listaTareas.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="px-4 py-10 text-center text-slate-400"
-                >
-                  Esta materia no tiene tareas asignadas
-                </td>
-              </tr>
             ) : (
-              listaTareas.map((t, i) => (
+              tareasFiltradas.map((t, i) => (
                 <tr
-                  key={t.id}
-                  className="border-t border-slate-100 hover:bg-slate-50"
+                  key={t.id_detalle_tarea}
+                  className="border-t border-slate-100 align-top hover:bg-slate-50"
                 >
                   <td className="px-4 py-3 text-slate-500">{i + 1}</td>
-                  <td className="px-4 py-3 text-slate-800">{t.titulo}</td>
-                  <td className="px-4 py-3 text-slate-800">
-                    {formatearFecha(t.fechaEntrega)}
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-800">
+                    {t.materia}
                   </td>
-                  <td className="px-4 py-3 text-slate-800">
+                  <td className="w-1/2 px-4 py-3 text-slate-800">
+                    <span className="line-clamp-2">
+                      {t.descripcion_personal}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-800">
+                    {formatearFecha(t.fecha_fin)}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-800">
                     {t.nota ?? "Sin calificar"}
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -211,7 +190,7 @@ const matricula = estudiante?.matricula;
                 id="detalle-titulo"
                 className="text-xl font-semibold text-slate-800"
               >
-                {tareaDetalle.titulo}
+                {tareaDetalle.materia}
               </h2>
               <button
                 onClick={() => setTareaDetalle(null)}
@@ -226,7 +205,7 @@ const matricula = estudiante?.matricula;
               <div>
                 <dt className="text-slate-500">Fecha de entrega</dt>
                 <dd className="font-medium text-slate-800">
-                  {formatearFecha(tareaDetalle.fechaEntrega)}
+                  {formatearFecha(tareaDetalle.fecha_fin)}
                 </dd>
               </div>
               <div>
@@ -238,20 +217,18 @@ const matricula = estudiante?.matricula;
             </dl>
 
             <section className="flex flex-col gap-1.5">
-              <h3 className="text-sm font-medium text-slate-700">
-                Descripción
-              </h3>
-              <p className="text-sm text-slate-800">
-                {tareaDetalle.descripcion}
+              <h3 className="text-sm font-medium text-slate-700">Tu tarea</h3>
+              <p className="whitespace-pre-line rounded-lg bg-slate-50 p-3 text-sm text-slate-800">
+                {tareaDetalle.descripcion_personal}
               </p>
             </section>
 
             <section className="flex flex-col gap-1.5">
               <h3 className="text-sm font-medium text-slate-700">
-                Instrucciones
+                Descripción general del docente
               </h3>
-              <p className="whitespace-pre-line rounded-lg bg-slate-50 p-3 text-sm text-slate-800">
-                {tareaDetalle.instrucciones}
+              <p className="text-sm text-slate-800">
+                {tareaDetalle.descripcion_general}
               </p>
             </section>
 
