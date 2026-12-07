@@ -1,172 +1,33 @@
-import { useMemo, useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Swal from "sweetalert2";
 import SelectField from "../components/SelectField";
-import DateField from "../components/DateField";
-import type estudiantes from "../interfaces/estudiantes";
-import type curso from "../interfaces/curso";
 import {
   ListaCursos,
   ListaMateriasPorCurso,
   type materias,
   ListaEstudiantesPorCurso,
 } from "../Controllers/CursoController";
+import {
+  ListaTareasPorMateria,
+  ListaDetalleTarea,
+  EliminarTarea,
+  EditarDetalleTarea,
+  CalificarDetalleTarea,
+} from "../Controllers/TareaController";
+import type estudiantes from "../interfaces/estudiantes";
+import type curso from "../interfaces/curso";
+import type {
+  tareaGuardada,
+  detalleTareaGuardado,
+} from "../interfaces/tareaGuardada";
+import { ESTADO, estadoLabel } from "../constants/estados";
+import { MensajeAvisos } from "../components/Alertas";
+import { useAuth } from "../hooks/useAuth";
 
-const ID_DOCENTE = 1;
 const ID_PERIODO = "26-27";
-// ---------- Estados ----------
-const ESTADO = { GENERADA: 1, ENVIADA: 2 } as const;
-const estadoLabel: Record<number, string> = {
-  [ESTADO.GENERADA]: "Generada",
-  [ESTADO.ENVIADA]: "Enviada",
-};
+const NOTA_MAXIMA = 100;
 
-// ---------- Tipos ----------
-type Curso = { id: number; nombre: string };
-type Materia = { id: number; nombre: string; cursoId: number };
-
-type Tarea = {
-  idTarea: number;
-  idDocente: number;
-  idCurso: number;
-  idMateria: number;
-  descripcion: string;
-  fecha: string; // YYYY-MM-DD
-  estado: number;
-};
-
-type DetalleTarea = {
-  idTarea: number;
-  idEstudiante: number;
-  nombreEstudiante: string;
-  tarea: string;
-  nota: number | null;
-  estado: number;
-};
-
-// ---------- Datos de prueba (reemplazar por tus datos reales) ----------
-const cursosMock: Curso[] = [
-  { id: 1, nombre: "1ro A" },
-  { id: 2, nombre: "2do B" },
-];
-
-const materiasMock: Materia[] = [
-  { id: 1, nombre: "Matemáticas", cursoId: 1 },
-  { id: 2, nombre: "Lengua Española", cursoId: 1 },
-  { id: 3, nombre: "Ciencias Naturales", cursoId: 2 },
-];
-
-const tareasMock: Tarea[] = [
-  {
-    idTarea: 1,
-    idDocente: 1,
-    idCurso: 1,
-    idMateria: 1,
-    descripcion: "Resolver los ejercicios de fracciones de la página 45",
-    fecha: "2026-10-05",
-    estado: ESTADO.GENERADA,
-  },
-  {
-    idTarea: 2,
-    idDocente: 1,
-    idCurso: 1,
-    idMateria: 1,
-    descripcion: "Investigar sobre los números decimales y sus usos",
-    fecha: "2026-10-12",
-    estado: ESTADO.ENVIADA,
-  },
-  {
-    idTarea: 3,
-    idDocente: 1,
-    idCurso: 1,
-    idMateria: 2,
-    descripcion: "Redactar un texto narrativo de una página",
-    fecha: "2026-10-08",
-    estado: ESTADO.GENERADA,
-  },
-];
-
-const detallesMock: DetalleTarea[] = [
-  {
-    idTarea: 1,
-    idEstudiante: 1,
-    nombreEstudiante: "Ana Pérez",
-    tarea: "Ana: resolver los ejercicios 1 al 10 de fracciones",
-    nota: null,
-    estado: ESTADO.GENERADA,
-  },
-  {
-    idTarea: 1,
-    idEstudiante: 2,
-    nombreEstudiante: "Luis Gómez",
-    tarea: "Luis: resolver los ejercicios 5 al 15 de fracciones",
-    nota: null,
-    estado: ESTADO.GENERADA,
-  },
-  {
-    idTarea: 2,
-    idEstudiante: 1,
-    nombreEstudiante: "Ana Pérez",
-    tarea: "Ana: investigar usos de los decimales en el comercio",
-    nota: 90,
-    estado: ESTADO.ENVIADA,
-  },
-  {
-    idTarea: 2,
-    idEstudiante: 2,
-    nombreEstudiante: "Luis Gómez",
-    tarea: "Luis: investigar usos de los decimales en la cocina",
-    nota: null,
-    estado: ESTADO.ENVIADA,
-  },
-  {
-    idTarea: 3,
-    idEstudiante: 1,
-    nombreEstudiante: "Ana Pérez",
-    tarea: "Ana: texto narrativo sobre un viaje",
-    nota: null,
-    estado: ESTADO.GENERADA,
-  },
-  {
-    idTarea: 3,
-    idEstudiante: 2,
-    nombreEstudiante: "Luis Gómez",
-    tarea: "Luis: texto narrativo sobre un sueño",
-    nota: null,
-    estado: ESTADO.GENERADA,
-  },
-];
-
-// =====================================================================
-// FUNCIONES A REEMPLAZAR (por ahora simulan la espera con un setTimeout)
-// =====================================================================
-const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-// REEMPLAZAR: llamada a n8n. Debe devolver el arreglo JSON de DetalleTarea.
-const regenerarDetalles = async (
-  tarea: Tarea,
-  actuales: DetalleTarea[],
-): Promise<DetalleTarea[]> => {
-  await esperar(1500);
-  return actuales.map((d) => ({
-    ...d,
-    tarea: `${d.nombreEstudiante.split(" ")[0]}: ${tarea.descripcion}`,
-  }));
-};
-
-// REEMPLAZAR: guarda la tarea editada en la base de datos.
-const actualizarTarea = async (_tarea: Tarea): Promise<void> => {
-  await esperar(300);
-};
-
-// REEMPLAZAR: guarda en la base de datos los detalles que devolvió n8n.
-const guardarDetalles = async (
-  _idTarea: number,
-  _detalles: DetalleTarea[],
-): Promise<void> => {
-  await esperar(300);
-};
-// =====================================================================
-
-// ---------- Utilidades ----------
+// Fecha de hoy YYYY-MM-DD con la hora local
 const obtenerHoy = () => {
   const d = new Date();
   const mes = String(d.getMonth() + 1).padStart(2, "0");
@@ -174,11 +35,28 @@ const obtenerHoy = () => {
   return `${d.getFullYear()}-${mes}-${dia}`;
 };
 
+const formatearFecha = (fecha: string) => {
+  const [anio, mes, dia] = fecha.split("-");
+  return anio && mes && dia ? `${dia}/${mes}/${anio}` : fecha;
+};
+
+const avisoRapido = (title: string) =>
+  Swal.fire({
+    toast: true,
+    position: "top-end",
+    icon: "success",
+    title,
+    showConfirmButton: false,
+    timer: 1800,
+  });
+
 function EstadoBadge({ estado }: { estado: number }) {
   const estilos =
-    estado === ESTADO.ENVIADA
-      ? "bg-green-100 text-green-700"
-      : "bg-amber-100 text-amber-700";
+    estado === ESTADO.COMPLETADA
+      ? "bg-blue-100 text-blue-700"
+      : estado === ESTADO.ASIGNADA
+        ? "bg-green-100 text-green-700"
+        : "bg-amber-100 text-amber-700";
   return (
     <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${estilos}`}>
       {estadoLabel[estado] ?? "Desconocido"}
@@ -192,18 +70,39 @@ const btnNeutro = `${btnBase} border border-slate-300 text-slate-700 hover:bg-sl
 const btnPrimario = `${btnBase} bg-blue-600 text-white hover:bg-blue-700`;
 const btnPeligro = `${btnBase} border border-red-300 text-red-600 hover:bg-red-50`;
 
+type AccionDetalle = { tipo: "editar" | "calificar"; id: number } | null;
+
 function EnviarTarea() {
+  const { docente } = useAuth();
+
   const [listaCursos, setListaCursos] = useState<curso[]>([]);
-
-  useEffect(() => {
-    ListaCursos(ID_DOCENTE, ID_PERIODO).then((data) =>
-      setListaCursos(data ?? []),
-    );
-  }, []);
-
   const [listaMaterias, setListaMaterias] = useState<materias[]>([]);
+  const [listaEstudiantes, setListaEstudiantes] = useState<estudiantes[]>([]);
+  const [tareas, setTareas] = useState<tareaGuardada[]>([]);
+  const [detalles, setDetalles] = useState<detalleTareaGuardado[]>([]);
+
+  const [cursoId, setCursoId] = useState("");
   const [materiaId, setMateriaId] = useState("");
-  // Cuando tengas la API, cambia estos por useState + useEffect
+  const [tareaDetalleId, setTareaDetalleId] = useState<number | null>(null);
+
+  const [cargandoTareas, setCargandoTareas] = useState(false);
+  const [cargandoDetalle, setCargandoDetalle] = useState(false);
+
+  // Edición / calificación de una fila del detalle
+  const [accion, setAccion] = useState<AccionDetalle>(null);
+  const [draft, setDraft] = useState("");
+  const [guardando, setGuardando] = useState(false);
+
+  // ---------- Carga inicial de cursos ----------
+  useEffect(() => {
+    if (!docente?.id_docente) return;
+
+    ListaCursos(docente.id_docente, ID_PERIODO)
+      .then((data) => setListaCursos(data ?? []))
+      .catch((error) => console.error("Error al cargar cursos:", error));
+  }, [docente?.id_docente]);
+
+  // ---------- Opciones de los selects ----------
   const opcionesCursos = listaCursos.map((c) => ({
     id: c.id_curso,
     nombre: c.curso,
@@ -214,183 +113,213 @@ function EnviarTarea() {
     nombre: m.materia,
   }));
 
-
-  const [tareas, setTareas] = useState<Tarea[]>(tareasMock);
-  const [detalles, setDetalles] = useState<DetalleTarea[]>(detallesMock);
-
-  const [cursoId, setCursoId] = useState("");
-
-  const [tareaDetalleId, setTareaDetalleId] = useState<number | null>(null);
-
-  // Edición de la tarea general (modal)
-  const [tareaEditando, setTareaEditando] = useState<Tarea | null>(null);
-  const [editDescripcion, setEditDescripcion] = useState("");
-  const [editFecha, setEditFecha] = useState("");
-  const [guardando, setGuardando] = useState(false);
-  const [errorEdicion, setErrorEdicion] = useState("");
-
-  // Edición del texto de un estudiante (en la fila)
-  const [editandoEstudianteId, setEditandoEstudianteId] = useState<
-    number | null
-  >(null);
-  const [draftDetalle, setDraftDetalle] = useState("");
-
-
-  const tareasFiltradas = useMemo(
+  // matrícula -> nombre completo
+  const nombrePorMatricula = useMemo(
     () =>
-      materiaId === ""
-        ? []
-        : tareas.filter(
-            (t) =>
-              t.idCurso === Number(cursoId) &&
-              t.idMateria === Number(materiaId),
-          ),
-    [tareas, cursoId, materiaId],
+      new Map(
+        listaEstudiantes.map((e) => [
+          e.matricula,
+          `${e.nombres} ${e.apellidos}`,
+        ]),
+      ),
+    [listaEstudiantes],
   );
 
   const tareaSeleccionada =
-    tareas.find((t) => t.idTarea === tareaDetalleId) ?? null;
+    tareas.find((t) => t.id_tarea === tareaDetalleId) ?? null;
 
-  const detallesSeleccionados = detalles.filter(
-    (d) => d.idTarea === tareaDetalleId,
-  );
+  // Reglas de las acciones del detalle
+  const esHoyFechaEntrega =
+    tareaSeleccionada !== null && tareaSeleccionada.fecha_fin === obtenerHoy();
+  const puedeCalificar =
+    tareaSeleccionada?.id_estado === ESTADO.ASIGNADA && esHoyFechaEntrega;
+  const puedeEditarAsignacion =
+    tareaSeleccionada?.id_estado === ESTADO.GENERADA;
 
-  const detalleEditable = tareaSeleccionada?.estado === ESTADO.GENERADA;
+  const motivoNoCalificar =
+    tareaSeleccionada?.id_estado !== ESTADO.ASIGNADA
+      ? "Solo se puede calificar una tarea asignada"
+      : !esHoyFechaEntrega
+        ? "Solo se puede calificar el día de la fecha de entrega"
+        : undefined;
+
+  const cerrarDetalle = () => {
+    setTareaDetalleId(null);
+    setDetalles([]);
+    setAccion(null);
+  };
 
   // ---------- Filtros ----------
-  const handleCursoChange = (value: string) => {
+  const handleCursoChange = async (value: string) => {
     setCursoId(value);
     setMateriaId("");
     setListaMaterias([]);
-    setTareaDetalleId(null);
-    setEditandoEstudianteId(null);
-  };
+    setListaEstudiantes([]);
+    setTareas([]);
+    cerrarDetalle();
 
-  const handleMateriaChange = (value: string) => {
-    setMateriaId(value);
-    setTareaDetalleId(null);
-    setEditandoEstudianteId(null);
-  };
-
-  // ---------- Acciones de la tabla de tareas ----------
-  const verDetalle = (t: Tarea) => {
-    setTareaDetalleId(t.idTarea);
-    setEditandoEstudianteId(null);
-  };
-
-  const eliminarTarea = (t: Tarea) => {
-    if (!window.confirm("¿Eliminar esta tarea y su detalle?")) return;
-    // TODO: llamada a la API para eliminar
-    setTareas((prev) => prev.filter((x) => x.idTarea !== t.idTarea));
-    setDetalles((prev) => prev.filter((d) => d.idTarea !== t.idTarea));
-    if (tareaDetalleId === t.idTarea) setTareaDetalleId(null);
-  };
-
-  const enviarTarea = (t: Tarea) => {
-    if (!window.confirm("¿Enviar esta tarea a los estudiantes?")) return;
-    // TODO: llamada a la API / n8n para enviar
-    setTareas((prev) =>
-      prev.map((x) =>
-        x.idTarea === t.idTarea ? { ...x, estado: ESTADO.ENVIADA } : x,
-      ),
-    );
-    setDetalles((prev) =>
-      prev.map((d) =>
-        d.idTarea === t.idTarea ? { ...d, estado: ESTADO.ENVIADA } : d,
-      ),
-    );
-    if (tareaDetalleId === t.idTarea) setEditandoEstudianteId(null);
-  };
-
-  // ---------- Editar tarea general ----------
-  const abrirEditar = (t: Tarea) => {
-    setTareaEditando(t);
-    setEditDescripcion(t.descripcion);
-    setEditFecha(t.fecha);
-    setErrorEdicion("");
-  };
-
-  const cerrarEditar = () => {
-    if (guardando) return;
-    setTareaEditando(null);
-  };
-
-  const puedeGuardarEdicion = editDescripcion.trim() !== "" && editFecha !== "";
-
-  const guardarEdicion = async () => {
-    if (!tareaEditando || !puedeGuardarEdicion || guardando) return;
-
-    const nuevaDescripcion = editDescripcion.trim();
-    const cambioDescripcion = nuevaDescripcion !== tareaEditando.descripcion;
-    const tareaActualizada: Tarea = {
-      ...tareaEditando,
-      descripcion: nuevaDescripcion,
-      fecha: editFecha,
-    };
-
-    setGuardando(true);
-    setErrorEdicion("");
+    if (!value || !docente?.id_docente) return;
 
     try {
-      let nuevosDetalles: DetalleTarea[] | null = null;
-
-      // 1. Solo si cambió la descripción, n8n genera los nuevos detalles
-      if (cambioDescripcion) {
-        const actuales = detalles.filter(
-          (d) => d.idTarea === tareaActualizada.idTarea,
-        );
-        nuevosDetalles = await regenerarDetalles(tareaActualizada, actuales);
-      }
-
-      // 2. Se guarda en la base de datos
-      await actualizarTarea(tareaActualizada);
-      if (nuevosDetalles) {
-        await guardarDetalles(tareaActualizada.idTarea, nuevosDetalles);
-      }
-
-      // 3. Recién ahora se actualiza la pantalla
-      setTareas((prev) =>
-        prev.map((t) =>
-          t.idTarea === tareaActualizada.idTarea ? tareaActualizada : t,
-        ),
+      const [materiasData, estudiantesData] = await Promise.all([
+        ListaMateriasPorCurso(docente.id_docente, Number(value), ID_PERIODO),
+        ListaEstudiantesPorCurso(Number(value), ID_PERIODO),
+      ]);
+      setListaMaterias(materiasData ?? []);
+      setListaEstudiantes(
+        (estudiantesData ?? []).map((e) => ({ ...e, correo: "", perfil: "" })),
       );
-      if (nuevosDetalles) {
-        const detallesNuevos = nuevosDetalles;
-        setDetalles((prev) => [
-          ...prev.filter((d) => d.idTarea !== tareaActualizada.idTarea),
-          ...detallesNuevos,
-        ]);
-        if (tareaDetalleId === tareaActualizada.idTarea) {
-          setEditandoEstudianteId(null);
-        }
-      }
-
-      setTareaEditando(null);
     } catch (error) {
-      console.error(error);
-      setErrorEdicion("No se pudo guardar el cambio. Inténtalo de nuevo.");
-    } finally {
-      setGuardando(false);
+      console.error("Error al cargar materias/estudiantes:", error);
     }
   };
 
-  // ---------- Editar detalle de un estudiante ----------
-  const empezarEditarDetalle = (d: DetalleTarea) => {
-    setEditandoEstudianteId(d.idEstudiante);
-    setDraftDetalle(d.tarea);
+  const handleMateriaChange = async (value: string) => {
+    setMateriaId(value);
+    setTareas([]);
+    cerrarDetalle();
+
+    if (!value) return;
+
+    try {
+      setCargandoTareas(true);
+      setTareas(await ListaTareasPorMateria(Number(value)));
+    } catch (error) {
+      console.error("Error al cargar tareas:", error);
+      MensajeAvisos({
+        title: "Error al cargar las tareas",
+        texto: "No se pudieron cargar las tareas de esta materia.",
+        icono: "error",
+        confirmacion: "Ok",
+      });
+    } finally {
+      setCargandoTareas(false);
+    }
   };
 
-  const guardarDetalle = () => {
-    if (editandoEstudianteId === null || draftDetalle.trim() === "") return;
-    // TODO: llamada a la API para actualizar el detalle
-    setDetalles((prev) =>
-      prev.map((d) =>
-        d.idTarea === tareaDetalleId && d.idEstudiante === editandoEstudianteId
-          ? { ...d, tarea: draftDetalle.trim() }
-          : d,
-      ),
-    );
-    setEditandoEstudianteId(null);
+  // ---------- Acciones de la tabla de tareas ----------
+  const verDetalle = async (t: tareaGuardada) => {
+    setTareaDetalleId(t.id_tarea);
+    setDetalles([]);
+    setAccion(null);
+
+    try {
+      setCargandoDetalle(true);
+      setDetalles(await ListaDetalleTarea(t.id_tarea));
+    } catch (error) {
+      console.error("Error al cargar el detalle:", error);
+      MensajeAvisos({
+        title: "Error al cargar el detalle",
+        texto: "No se pudo cargar el detalle de la tarea.",
+        icono: "error",
+        confirmacion: "Ok",
+      });
+    } finally {
+      setCargandoDetalle(false);
+    }
+  };
+
+  const eliminarTarea = async (t: tareaGuardada) => {
+    if (t.id_estado !== ESTADO.GENERADA) return;
+
+    const confirmacion = await Swal.fire({
+      title: "¿Eliminar tarea?",
+      text: "Se eliminará la tarea y el detalle de todos los estudiantes.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Sí, eliminar",
+      cancelButtonText: "Cancelar",
+    });
+    if (!confirmacion.isConfirmed) return;
+
+    try {
+      await EliminarTarea(t.id_tarea);
+      setTareas((prev) => prev.filter((x) => x.id_tarea !== t.id_tarea));
+      if (tareaDetalleId === t.id_tarea) cerrarDetalle();
+      MensajeAvisos({
+        title: "Tarea eliminada",
+        texto: "La tarea se eliminó correctamente.",
+        icono: "success",
+        confirmacion: "Ok",
+      });
+    } catch (error) {
+      console.error("Error al eliminar la tarea:", error);
+      MensajeAvisos({
+        title: "Error al eliminar la tarea",
+        texto: "No se pudo eliminar la tarea. Intentar nuevamente",
+        icono: "error",
+        confirmacion: "Ok",
+      });
+    }
+  };
+
+  // ---------- Acciones del detalle ----------
+  const empezarEditar = (d: detalleTareaGuardado) => {
+    setAccion({ tipo: "editar", id: d.id_detalle_tarea });
+    setDraft(d.descripcion);
+  };
+
+  const empezarCalificar = (d: detalleTareaGuardado) => {
+    setAccion({ tipo: "calificar", id: d.id_detalle_tarea });
+    setDraft(d.nota !== null ? String(d.nota) : "");
+  };
+
+  const cancelarAccion = () => {
+    if (guardando) return;
+    setAccion(null);
+  };
+
+  const notaDraft = Number(draft.replace(",", "."));
+  const notaValida =
+    draft.trim() !== "" &&
+    !Number.isNaN(notaDraft) &&
+    notaDraft >= 0 &&
+    notaDraft <= NOTA_MAXIMA;
+
+  const guardarAccion = async () => {
+    if (!accion || guardando) return;
+
+    try {
+      setGuardando(true);
+
+      if (accion.tipo === "editar") {
+        const texto = draft.trim();
+        if (texto === "") return;
+
+        await EditarDetalleTarea(accion.id, texto);
+        setDetalles((prev) =>
+          prev.map((d) =>
+            d.id_detalle_tarea === accion.id ? { ...d, descripcion: texto } : d,
+          ),
+        );
+        avisoRapido("Asignación actualizada");
+      } else {
+        if (!notaValida) return;
+
+        await CalificarDetalleTarea(accion.id, notaDraft);
+        setDetalles((prev) =>
+          prev.map((d) =>
+            d.id_detalle_tarea === accion.id ? { ...d, nota: notaDraft } : d,
+          ),
+        );
+        avisoRapido("Nota guardada");
+      }
+
+      setAccion(null);
+    } catch (error) {
+      console.error("Error al guardar:", error);
+      MensajeAvisos({
+        title: "No se pudo guardar",
+        texto:
+          accion.tipo === "editar"
+            ? "No se pudo actualizar la asignación. Intentar nuevamente"
+            : "No se pudo guardar la nota. Intentar nuevamente",
+        icono: "error",
+        confirmacion: "Ok",
+      });
+    } finally {
+      setGuardando(false);
+    }
   };
 
   return (
@@ -412,7 +341,7 @@ function EnviarTarea() {
           label="Materia"
           opciones={opcionesMaterias}
           value={materiaId}
-          onChange={setMateriaId}
+          onChange={handleMateriaChange}
           placeholder="Selecciona una materia"
           disabled={cursoId === ""}
         />
@@ -423,7 +352,7 @@ function EnviarTarea() {
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-100 text-slate-600">
             <tr>
-              <th className="px-4 py-3 font-medium">Descripción</th>
+              <th className="px-4 py-3 font-medium">Tarea</th>
               <th className="px-4 py-3 font-medium">Fecha de entrega</th>
               <th className="px-4 py-3 font-medium">Estado</th>
               <th className="px-4 py-3 font-medium">Acciones</th>
@@ -432,30 +361,30 @@ function EnviarTarea() {
           <tbody>
             {materiaId === "" ? (
               <tr>
-                <td
-                  colSpan={4}
-                  className="px-4 py-10 text-center text-slate-400"
-                >
+                <td colSpan={4} className="px-4 py-10 text-center text-slate-400">
                   Selecciona un curso y una materia para ver las tareas
                 </td>
               </tr>
-            ) : tareasFiltradas.length === 0 ? (
+            ) : cargandoTareas ? (
               <tr>
-                <td
-                  colSpan={4}
-                  className="px-4 py-10 text-center text-slate-400"
-                >
+                <td colSpan={4} className="px-4 py-10 text-center text-slate-400">
+                  Cargando tareas...
+                </td>
+              </tr>
+            ) : tareas.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="px-4 py-10 text-center text-slate-400">
                   Esta materia no tiene tareas
                 </td>
               </tr>
             ) : (
-              tareasFiltradas.map((t) => {
-                const bloqueada = t.estado === ESTADO.ENVIADA;
+              tareas.map((t) => {
+                const puedeEliminar = t.id_estado === ESTADO.GENERADA;
                 return (
                   <tr
-                    key={t.idTarea}
+                    key={t.id_tarea}
                     className={`border-t border-slate-100 ${
-                      t.idTarea === tareaDetalleId
+                      t.id_tarea === tareaDetalleId
                         ? "bg-blue-50"
                         : "hover:bg-slate-50"
                     }`}
@@ -464,10 +393,10 @@ function EnviarTarea() {
                       {t.descripcion}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                      {t.fecha}
+                      {formatearFecha(t.fecha_fin)}
                     </td>
                     <td className="px-4 py-3">
-                      <EstadoBadge estado={t.estado} />
+                      <EstadoBadge estado={t.id_estado} />
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-2">
@@ -478,34 +407,12 @@ function EnviarTarea() {
                           Ver detalle
                         </button>
                         <button
-                          className={btnNeutro}
-                          onClick={() => abrirEditar(t)}
-                          disabled={bloqueada}
-                          title={
-                            bloqueada
-                              ? "Una tarea enviada no se puede editar"
-                              : undefined
-                          }
-                        >
-                          Editar
-                        </button>
-                        <button
-                          className={btnPrimario}
-                          onClick={() => enviarTarea(t)}
-                          disabled={bloqueada}
-                          title={
-                            bloqueada ? "Esta tarea ya fue enviada" : undefined
-                          }
-                        >
-                          Enviar
-                        </button>
-                        <button
                           className={btnPeligro}
                           onClick={() => eliminarTarea(t)}
-                          disabled={bloqueada}
+                          disabled={!puedeEliminar}
                           title={
-                            bloqueada
-                              ? "Una tarea enviada no se puede eliminar"
+                            !puedeEliminar
+                              ? "Solo se puede eliminar una tarea generada"
                               : undefined
                           }
                         >
@@ -528,10 +435,7 @@ function EnviarTarea() {
             <h2 className="text-lg font-semibold text-slate-800">
               Detalle por estudiante
             </h2>
-            <button
-              className={btnNeutro}
-              onClick={() => setTareaDetalleId(null)}
-            >
+            <button className={btnNeutro} onClick={cerrarDetalle}>
               Cerrar detalle
             </button>
           </div>
@@ -540,82 +444,125 @@ function EnviarTarea() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-100 text-slate-600">
                 <tr>
+                  <th className="px-4 py-3 font-medium">Matrícula</th>
                   <th className="px-4 py-3 font-medium">Estudiante</th>
                   <th className="px-4 py-3 font-medium">Tarea</th>
                   <th className="px-4 py-3 font-medium">Nota</th>
-                  <th className="px-4 py-3 font-medium">Estado</th>
                   <th className="px-4 py-3 font-medium">Acciones</th>
                 </tr>
               </thead>
               <tbody>
-                {detallesSeleccionados.length === 0 ? (
+                {cargandoDetalle ? (
                   <tr>
-                    <td
-                      colSpan={5}
-                      className="px-4 py-10 text-center text-slate-400"
-                    >
+                    <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
+                      Cargando detalle...
+                    </td>
+                  </tr>
+                ) : detalles.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
                       Esta tarea no tiene detalle
                     </td>
                   </tr>
                 ) : (
-                  detallesSeleccionados.map((d) => {
-                    const enEdicion = editandoEstudianteId === d.idEstudiante;
+                  detalles.map((d) => {
+                    const editando =
+                      accion?.tipo === "editar" &&
+                      accion.id === d.id_detalle_tarea;
+                    const calificando =
+                      accion?.tipo === "calificar" &&
+                      accion.id === d.id_detalle_tarea;
+
                     return (
                       <tr
-                        key={d.idEstudiante}
-                        className="border-t border-slate-100"
+                        key={d.id_detalle_tarea}
+                        className="border-t border-slate-100 align-top"
                       >
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                          {d.matricula}
+                        </td>
                         <td className="whitespace-nowrap px-4 py-3 text-slate-800">
-                          {d.nombreEstudiante}
+                          {nombrePorMatricula.get(d.matricula) ?? "—"}
                         </td>
                         <td className="w-1/2 px-4 py-3 text-slate-700">
-                          {enEdicion ? (
+                          {editando ? (
                             <textarea
-                              rows={2}
-                              value={draftDetalle}
-                              onChange={(e) => setDraftDetalle(e.target.value)}
-                              className="w-full resize-none rounded-lg border border-slate-300 p-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30"
+                              rows={3}
+                              value={draft}
+                              onChange={(e) => setDraft(e.target.value)}
+                              disabled={guardando}
+                              className="w-full resize-none rounded-lg border border-slate-300 p-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-100"
                             />
                           ) : (
-                            d.tarea
+                            <span className="whitespace-pre-line">
+                              {d.descripcion}
+                            </span>
                           )}
                         </td>
                         <td className="px-4 py-3 text-slate-600">
-                          {d.nota ?? "—"}
+                          {calificando ? (
+                            <input
+                              type="number"
+                              min={0}
+                              max={NOTA_MAXIMA}
+                              step="0.01"
+                              value={draft}
+                              onChange={(e) => setDraft(e.target.value)}
+                              disabled={guardando}
+                              className="w-24 rounded-lg border border-slate-300 p-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-100"
+                            />
+                          ) : (
+                            (d.nota ?? "—")
+                          )}
                         </td>
                         <td className="px-4 py-3">
-                          <EstadoBadge estado={d.estado} />
-                        </td>
-                        <td className="px-4 py-3">
-                          {enEdicion ? (
-                            <div className="flex gap-2">
+                          {editando || calificando ? (
+                            <div className="flex flex-wrap gap-2">
                               <button
                                 className={btnPrimario}
-                                onClick={guardarDetalle}
-                                disabled={draftDetalle.trim() === ""}
+                                onClick={guardarAccion}
+                                disabled={
+                                  guardando ||
+                                  (editando
+                                    ? draft.trim() === ""
+                                    : !notaValida)
+                                }
                               >
-                                Guardar
+                                {guardando ? "Guardando..." : "Guardar"}
                               </button>
                               <button
                                 className={btnNeutro}
-                                onClick={() => setEditandoEstudianteId(null)}
+                                onClick={cancelarAccion}
+                                disabled={guardando}
                               >
                                 Cancelar
                               </button>
                             </div>
                           ) : (
-                            <button
-                              className={btnNeutro}
-                              onClick={() => empezarEditarDetalle(d)}
-                              disabled={!detalleEditable}
-                              title={
-                                !detalleEditable
-                                  ? "Una tarea enviada no se puede editar"
-                                  : undefined
-                              }
-                            >
-                              Editar
-                            </button>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                className={btnNeutro}
+                                onClick={() => empezarCalificar(d)}
+                                disabled={!puedeCalificar || accion !== null}
+                                title={motivoNoCalificar}
+                              >
+                                Calificar
+                              </button>
+                              <button
+                                className={btnNeutro}
+                                onClick={() => empezarEditar(d)}
+                                disabled={
+                                  !puedeEditarAsignacion || accion !== null
+                                }
+                                title={
+                                  !puedeEditarAsignacion
+                                    ? "Solo se puede editar una tarea generada"
+                                    : undefined
+                                }
+                              >
+                                Editar asignación
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -624,71 +571,6 @@ function EnviarTarea() {
                 )}
               </tbody>
             </table>
-          </div>
-        </div>
-      )}
-
-      {/* Modal de edición de la tarea */}
-      {tareaEditando && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div className="flex w-full max-w-lg flex-col gap-4 rounded-2xl bg-white p-6 shadow-lg">
-            <h2 className="text-lg font-semibold text-slate-800">
-              Editar tarea
-            </h2>
-
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="editDescripcion"
-                className="text-sm font-medium text-slate-700"
-              >
-                Descripción de la tarea
-              </label>
-              <textarea
-                id="editDescripcion"
-                rows={4}
-                value={editDescripcion}
-                onChange={(e) => setEditDescripcion(e.target.value)}
-                disabled={guardando}
-                className="resize-none rounded-lg border border-slate-300 p-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 disabled:bg-slate-100"
-              />
-            </div>
-
-            <DateField
-              id="editFecha"
-              label="Fecha de entrega"
-              value={editFecha}
-              onChange={setEditFecha}
-              min={obtenerHoy()}
-              disabled={guardando}
-            />
-
-            <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-700">
-              Si cambias la descripción, n8n generará de nuevo el detalle de
-              todos los estudiantes y se perderán las ediciones individuales.
-            </p>
-
-            {errorEdicion && (
-              <p className="rounded-lg bg-red-50 p-3 text-xs text-red-600">
-                {errorEdicion}
-              </p>
-            )}
-
-            <div className="flex justify-end gap-2">
-              <button
-                className={btnNeutro}
-                onClick={cerrarEditar}
-                disabled={guardando}
-              >
-                Cancelar
-              </button>
-              <button
-                className={btnPrimario}
-                onClick={guardarEdicion}
-                disabled={!puedeGuardarEdicion || guardando}
-              >
-                {guardando ? "Generando detalle..." : "Guardar cambios"}
-              </button>
-            </div>
           </div>
         </div>
       )}
